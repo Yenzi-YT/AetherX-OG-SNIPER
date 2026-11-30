@@ -1,0 +1,539 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+
+local BG_IMAGE_ID = "rbxassetid://123704869993225"
+
+-- Cleanup existing instance if re-executed
+pcall(function()
+	if CoreGui:FindFirstChild("AetherXOGSnipeGui") then
+		CoreGui.AetherXOGSnipeGui:Destroy()
+	end
+end)
+
+local usernameCache = {}
+local function getUsernameFromId(userId)
+	if not userId or userId == 0 then return nil end
+	if usernameCache[userId] then return usernameCache[userId] end
+
+	local success, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+
+	if success and name then
+		usernameCache[userId] = name
+		return name
+	end
+	return "UnknownUser(" .. tostring(userId) .. ")"
+end
+
+local player = Players.LocalPlayer
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "AetherXOGSnipeGui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local success = pcall(function() screenGui.Parent = CoreGui end)
+if not success then screenGui.Parent = player:WaitForChild("PlayerGui") end
+
+-- State variables (Vertical layout)
+local isMinimized = false
+local isLocked = false
+local isScanning = true
+local expandedSize = UDim2.new(0, 260, 0, 316)
+local minimizedSize = UDim2.new(0, 260, 0, 28)
+
+-- Vertical Main Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = expandedSize
+mainFrame.Position = UDim2.new(0.5, -130, 0.5, -158)
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 6)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(174, 214, 241)
+mainStroke.Thickness = 1.5
+mainStroke.Parent = mainFrame
+
+-- Background Image
+local bgImage = Instance.new("ImageLabel")
+bgImage.Name = "BackgroundImage"
+bgImage.Size = UDim2.new(1, 0, 1, 0)
+bgImage.Position = UDim2.new(0, 0, 0, 0)
+bgImage.BackgroundTransparency = 1
+bgImage.Image = BG_IMAGE_ID
+bgImage.ImageTransparency = 0.25
+bgImage.ScaleType = Enum.ScaleType.Crop
+bgImage.ZIndex = 1
+bgImage.Parent = mainFrame
+
+local bgCorner = Instance.new("UICorner")
+bgCorner.CornerRadius = UDim.new(0, 6)
+bgCorner.Parent = bgImage
+
+-- Dark overlay tint so logs and title text stay readable over the image
+local bgOverlay = Instance.new("Frame")
+bgOverlay.Name = "BackgroundOverlay"
+bgOverlay.Size = UDim2.new(1, 0, 1, 0)
+bgOverlay.Position = UDim2.new(0, 0, 0, 0)
+bgOverlay.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+bgOverlay.BackgroundTransparency = 0.45
+bgOverlay.BorderSizePixel = 0
+bgOverlay.ZIndex = 2
+bgOverlay.Parent = mainFrame
+
+-- Title Bar
+local titleBar = Instance.new("Frame")
+titleBar.Name = "TitleBar"
+titleBar.Size = UDim2.new(1, 0, 0, 28)
+titleBar.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+titleBar.BackgroundTransparency = 0.2
+titleBar.BorderSizePixel = 0
+titleBar.ZIndex = 4
+titleBar.Parent = mainFrame
+
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 6)
+titleCorner.Parent = titleBar
+
+local titleExtension = Instance.new("Frame")
+titleExtension.Size = UDim2.new(1, 0, 0, 6)
+titleExtension.Position = UDim2.new(0, 0, 1, -6)
+titleExtension.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+titleExtension.BackgroundTransparency = 0.2
+titleExtension.BorderSizePixel = 0
+titleExtension.ZIndex = 4
+titleExtension.Parent = titleBar
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -102, 1, 0)
+titleLabel.Position = UDim2.new(0, 10, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextColor3 = Color3.fromRGB(174, 214, 241)
+titleLabel.TextSize = 12
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+titleLabel.Text = "AetherX OG Snipe"
+titleLabel.ZIndex = 5
+titleLabel.Parent = titleBar
+
+local separator = Instance.new("Frame")
+separator.Size = UDim2.new(1, 0, 0, 1)
+separator.Position = UDim2.new(0, 0, 1, 0)
+separator.BackgroundColor3 = Color3.fromRGB(174, 214, 241)
+separator.BackgroundTransparency = 0.5
+separator.BorderSizePixel = 0
+separator.ZIndex = 5
+separator.Parent = titleBar
+
+-- Helper for Top Bar Controls
+local function createControlButton(text, xOffset, width, bgColor, textColor)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, width, 0, 20)
+	btn.Position = UDim2.new(1, xOffset, 0.5, -10)
+	btn.BackgroundColor3 = bgColor
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 11
+	btn.TextColor3 = textColor
+	btn.Text = text
+	btn.AutoButtonColor = true
+	btn.ZIndex = 6
+	btn.Parent = titleBar
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(174, 214, 241)
+	stroke.Transparency = 0.65
+	stroke.Thickness = 1
+	stroke.Parent = btn
+
+	return btn
+end
+
+-- Controls: Lock/Unlock, Minimize (-), Expand (+)
+local lockBtn = createControlButton("🔓", -84, 28, Color3.fromRGB(35, 35, 42), Color3.fromRGB(174, 214, 241))
+local minBtn  = createControlButton("-",  -52, 22, Color3.fromRGB(35, 35, 42), Color3.fromRGB(255, 255, 255))
+local maxBtn  = createControlButton("+",  -26, 22, Color3.fromRGB(35, 35, 42), Color3.fromRGB(120, 120, 130))
+
+-- Bottom Scan Toggle Bar
+local bottomBar = Instance.new("Frame")
+bottomBar.Name = "BottomBar"
+bottomBar.Size = UDim2.new(1, 0, 0, 36)
+bottomBar.Position = UDim2.new(0, 0, 1, -36)
+bottomBar.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+bottomBar.BackgroundTransparency = 0.2
+bottomBar.BorderSizePixel = 0
+bottomBar.ZIndex = 4
+bottomBar.Parent = mainFrame
+
+local bottomCorner = Instance.new("UICorner")
+bottomCorner.CornerRadius = UDim.new(0, 6)
+bottomCorner.Parent = bottomBar
+
+local bottomExtension = Instance.new("Frame")
+bottomExtension.Size = UDim2.new(1, 0, 0, 6)
+bottomExtension.Position = UDim2.new(0, 0, 0, 0)
+bottomExtension.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+bottomExtension.BackgroundTransparency = 0.2
+bottomExtension.BorderSizePixel = 0
+bottomExtension.ZIndex = 4
+bottomExtension.Parent = bottomBar
+
+local bottomSeparator = Instance.new("Frame")
+bottomSeparator.Size = UDim2.new(1, 0, 0, 1)
+bottomSeparator.Position = UDim2.new(0, 0, 0, 0)
+bottomSeparator.BackgroundColor3 = Color3.fromRGB(174, 214, 241)
+bottomSeparator.BackgroundTransparency = 0.5
+bottomSeparator.BorderSizePixel = 0
+bottomSeparator.ZIndex = 5
+bottomSeparator.Parent = bottomBar
+
+local scanToggleBtn = Instance.new("TextButton")
+scanToggleBtn.Name = "ScanToggleButton"
+scanToggleBtn.Size = UDim2.new(1, -16, 0, 24)
+scanToggleBtn.Position = UDim2.new(0, 8, 0.5, -12)
+scanToggleBtn.BackgroundColor3 = Color3.fromRGB(28, 62, 42)
+scanToggleBtn.BorderSizePixel = 0
+scanToggleBtn.Font = Enum.Font.GothamBold
+scanToggleBtn.TextSize = 11
+scanToggleBtn.TextColor3 = Color3.fromRGB(115, 255, 145)
+scanToggleBtn.Text = "SCAN: ON"
+scanToggleBtn.AutoButtonColor = true
+scanToggleBtn.ZIndex = 6
+scanToggleBtn.Parent = bottomBar
+
+local scanCorner = Instance.new("UICorner")
+scanCorner.CornerRadius = UDim.new(0, 5)
+scanCorner.Parent = scanToggleBtn
+
+local scanStroke = Instance.new("UIStroke")
+scanStroke.Color = Color3.fromRGB(174, 214, 241)
+scanStroke.Transparency = 0.6
+scanStroke.Thickness = 1
+scanStroke.Parent = scanToggleBtn
+
+-- Log Container
+local logContainer = Instance.new("ScrollingFrame")
+logContainer.Size = UDim2.new(1, 0, 1, -65)
+logContainer.Position = UDim2.new(0, 0, 0, 29)
+logContainer.BackgroundTransparency = 1
+logContainer.ScrollBarThickness = 5
+logContainer.ScrollBarImageColor3 = Color3.fromRGB(174, 214, 241)
+logContainer.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
+logContainer.Active = true
+logContainer.ZIndex = 4
+logContainer.Parent = mainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 4)
+listLayout.Parent = logContainer
+
+local uiPadding = Instance.new("UIPadding")
+uiPadding.PaddingLeft = UDim.new(0, 8)
+uiPadding.PaddingRight = UDim.new(0, 8)
+uiPadding.PaddingTop = UDim.new(0, 6)
+uiPadding.PaddingBottom = UDim.new(0, 6)
+uiPadding.Parent = logContainer
+
+-- Logging Logic
+local logCount = 0
+local function addLog(text)
+	logCount = logCount + 1
+	local logLine = Instance.new("TextLabel")
+	logLine.Size = UDim2.new(1, 0, 0, 14)
+	logLine.BackgroundTransparency = 1
+	logLine.Font = Enum.Font.RobotoMono
+	logLine.TextSize = 11
+	logLine.RichText = true
+	logLine.TextXAlignment = Enum.TextXAlignment.Left
+	logLine.TextYAlignment = Enum.TextYAlignment.Top
+	logLine.TextWrapped = true
+	logLine.Text = text
+	logLine.LayoutOrder = logCount
+	logLine.ZIndex = 5
+	logLine.Parent = logContainer
+
+	local textBounds = logLine.TextBounds
+	logLine.Size = UDim2.new(1, 0, 0, textBounds.Y > 14 and textBounds.Y or 14)
+
+	task.spawn(function()
+		task.wait(0.05)
+		logContainer.CanvasPosition = Vector2.new(0, logContainer.AbsoluteCanvasSize.Y)
+	end)
+end
+
+local function getTimeStamp()
+	return string.format("<font color='#555566'>[%s]</font>", os.date("%H:%M:%S"))
+end
+
+-- Button Actions
+minBtn.MouseButton1Click:Connect(function()
+	if isMinimized then return end
+	isMinimized = true
+	mainFrame.Size = minimizedSize
+	logContainer.Visible = false
+	bottomBar.Visible = false
+	separator.Visible = false
+	titleExtension.Visible = false
+	minBtn.TextColor3 = Color3.fromRGB(120, 120, 130)
+	maxBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+end)
+
+maxBtn.MouseButton1Click:Connect(function()
+	if not isMinimized then return end
+	isMinimized = false
+	mainFrame.Size = expandedSize
+	logContainer.Visible = true
+	bottomBar.Visible = true
+	separator.Visible = true
+	titleExtension.Visible = true
+	minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	maxBtn.TextColor3 = Color3.fromRGB(120, 120, 130)
+end)
+
+lockBtn.MouseButton1Click:Connect(function()
+	isLocked = not isLocked
+	if isLocked then
+		lockBtn.Text = "🔒"
+		lockBtn.BackgroundColor3 = Color3.fromRGB(60, 30, 35)
+		lockBtn.TextColor3 = Color3.fromRGB(255, 130, 130)
+	else
+		lockBtn.Text = "🔓"
+		lockBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+		lockBtn.TextColor3 = Color3.fromRGB(174, 214, 241)
+	end
+end)
+
+scanToggleBtn.MouseButton1Click:Connect(function()
+	isScanning = not isScanning
+	if isScanning then
+		scanToggleBtn.Text = "SCAN: ON"
+		scanToggleBtn.BackgroundColor3 = Color3.fromRGB(28, 62, 42)
+		scanToggleBtn.TextColor3 = Color3.fromRGB(115, 255, 145)
+		addLog(string.format("%s <font color='#55FF55'>Scan enabled.</font>", getTimeStamp()))
+	else
+		scanToggleBtn.Text = "SCAN: OFF"
+		scanToggleBtn.BackgroundColor3 = Color3.fromRGB(62, 28, 34)
+		scanToggleBtn.TextColor3 = Color3.fromRGB(255, 130, 130)
+		addLog(string.format("%s <font color='#FF8888'>Scan paused.</font>", getTimeStamp()))
+	end
+end)
+
+-- Dragging Logic (Respects Lock State)
+local dragging, dragInput, dragStart, startPos
+
+local function updateInput(input)
+	if isLocked then return end
+	local delta = input.Position - dragStart
+	mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+
+titleBar.InputBegan:Connect(function(input)
+	if isLocked then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = mainFrame.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+titleBar.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging and not isLocked then
+		updateInput(input)
+	end
+end)
+
+-- Auto Trade Logic
+local function autoSendTrade(targetUsername, targetUserId)
+	task.spawn(function()
+		pcall(function()
+			local playerGui = player:WaitForChild("PlayerGui")
+
+			task.wait(0.2)
+
+			local tradeListUI = playerGui:FindFirstChild("TradePlayerList")
+			if not tradeListUI then return end
+
+			local innerTradeList = tradeListUI:FindFirstChild("TradePlayerList")
+			if not innerTradeList then return end
+
+			local sections = innerTradeList:FindFirstChild("Sections")
+			if not sections then return end
+
+			local playersSection = sections:FindFirstChild("Players")
+			if not playersSection then return end
+
+			local searchFrame = playersSection:FindFirstChild("SearchFrame")
+			if searchFrame and searchFrame:FindFirstChild("SearchBox") then
+				local searchBox = searchFrame.SearchBox
+				searchBox.Text = targetUsername
+
+				if firesignal then
+					pcall(function() firesignal(searchBox.FocusLost, true) end)
+					pcall(function() firesignal(searchBox:GetPropertyChangedSignal("Text")) end)
+				end
+			end
+
+			local list = playersSection:FindFirstChild("List")
+			if list then
+				local targetFrameName = targetUsername .. "_" .. tostring(targetUserId)
+
+				local userFrame = list:WaitForChild(targetFrameName, 5)
+
+				if userFrame then
+					local sendButton = nil
+					local attempts = 0
+
+					while not sendButton and attempts < 30 do
+						for _, descendant in ipairs(userFrame:GetDescendants()) do
+							if descendant:IsA("GuiButton") then
+								local isSendName = descendant.Name:upper() == "SEND"
+								local isSendText = descendant:IsA("TextButton") and descendant.Text:upper() == "SEND"
+
+								if isSendName or isSendText then
+									sendButton = descendant
+									break
+								end
+							end
+						end
+
+						if not sendButton then
+							sendButton = userFrame:FindFirstChild("Send", true)
+						end
+
+						if not sendButton then
+							attempts = attempts + 1
+							task.wait(0.1)
+						end
+					end
+
+					if sendButton then
+						if getconnections then
+							for _, conn in ipairs(getconnections(sendButton.MouseButton1Click)) do
+								pcall(function() conn:Fire() end)
+							end
+							for _, conn in ipairs(getconnections(sendButton.Activated)) do
+								pcall(function() conn:Fire() end)
+							end
+						elseif firesignal then
+							pcall(function() firesignal(sendButton.MouseButton1Click) end)
+							pcall(function() firesignal(sendButton.Activated) end)
+						end
+					end
+				end
+			end
+		end)
+	end)
+end
+
+local targets = {
+	["John Pork"] = true,
+	["Meowl"] = true,
+	["Strawberry Elephant"] = true,
+	["Skibidi Toilet"] = true
+}
+local trackedUIDs = {}
+
+local packagesNet = ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Net")
+local newEntryRE = packagesNet:WaitForChild("RE/Liveboard/NewEntry")
+local claimEntryRE = packagesNet:WaitForChild("RE/Liveboard/ClaimEntry")
+local getEntriesRF = packagesNet:WaitForChild("RF/Liveboard/GetEntries")
+
+local function alertClaim(brainrotName, userId)
+	local actualUsername = getUsernameFromId(userId)
+	if not actualUsername then return end
+
+	local logMsg = string.format(
+		"%s <font color='#55FF55'>SNIPE!</font> <font color='#AEC6CF'>@%s</font> claimed <font color='#FFD700'>%s</font>",
+		getTimeStamp(), actualUsername, brainrotName
+	)
+	addLog(logMsg)
+
+	autoSendTrade(actualUsername, userId)
+
+	local tradeMsg = string.format(
+		"%s <font color='#FF88AA'>SENT TRADE TO @%s!</font>",
+		getTimeStamp(), actualUsername
+	)
+	addLog(tradeMsg)
+end
+
+local function processEntryData(entryData)
+	if not isScanning then return end
+	if type(entryData) == "table" and entryData.BrainrotName and entryData.UID then
+		local name = entryData.BrainrotName
+		local uid = entryData.UID
+		local ownerId = entryData.OwnerUserId
+
+		if targets[name] then
+			trackedUIDs[uid] = name
+
+			if ownerId and ownerId > 0 then
+				alertClaim(name, ownerId)
+				trackedUIDs[uid] = nil
+			else
+				local logMsg = string.format(
+					"%s <font color='#F1C40F'>TRACKING:</font> <font color='#FFFFFF'>%s spawned...</font>",
+					getTimeStamp(), name
+				)
+				addLog(logMsg)
+			end
+		end
+	end
+end
+
+addLog(string.format("%s <font color='#AEC6CF'>AetherX is finding OG Spawns..</font>", getTimeStamp()))
+
+newEntryRE.OnClientEvent:Connect(function(entryData)
+	if not isScanning then return end
+	processEntryData(entryData)
+end)
+
+claimEntryRE.OnClientEvent:Connect(function(uid, ownerUserId, ownerDisplayName)
+	if not isScanning then return end
+	if trackedUIDs[uid] then
+		local brainrotName = trackedUIDs[uid]
+		alertClaim(brainrotName, ownerUserId)
+		trackedUIDs[uid] = nil
+	end
+end)
+
+task.spawn(function()
+	local success, entries = pcall(function()
+		return getEntriesRF:InvokeServer()
+	end)
+
+	if success and type(entries) == "table" and isScanning then
+		for _, entryData in pairs(entries) do
+			processEntryData(entryData)
+		end
+	end
+end)
